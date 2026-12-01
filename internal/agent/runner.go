@@ -87,7 +87,10 @@ func NewRunner(tools *Tools, client anthropic.Client) *Runner {
 func (r *Runner) Preflight(ctx context.Context, trID string) error {
 	objs, err := r.tools.ListTRObjects(ctx, trID)
 	if err != nil {
-		return fmt.Errorf("ADT nicht erreichbar — bitte SAP-Verbindung und Cloud-Connector prüfen")
+		return &UserError{
+			Msg: "ADT nicht erreichbar — bitte SAP-Verbindung und Cloud-Connector prüfen",
+			Err: err,
+		}
 	}
 	for _, obj := range objs {
 		if obj.URI != "" {

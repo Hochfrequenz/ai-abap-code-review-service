@@ -630,3 +630,17 @@ func TestRunner_EmptyUserComment_SystemPromptUnchanged(t *testing.T) {
 		t.Error("system prompt must not mention comment handling at all when no comment is given")
 	}
 }
+
+func TestRunner_Preflight_ADTError_KeepsCause(t *testing.T) {
+	cause := errors.New("proxy: 403 Forbidden")
+	fake := &fakeADTClient{trErr: cause}
+	runner := agent.NewRunner(agent.NewTools(fake), anthropic.NewClient(option.WithAPIKey("test")))
+
+	err := runner.Preflight(context.Background(), "NPLK000001")
+	if !errors.Is(err, cause) {
+		t.Fatalf("Preflight must wrap the ADT cause for logging, got %v", err)
+	}
+	if strings.Contains(err.Error(), "403") {
+		t.Errorf("user-facing message must not contain the technical cause: %q", err.Error())
+	}
+}

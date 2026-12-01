@@ -2,6 +2,7 @@ package aireview
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"log/slog"
@@ -128,11 +129,15 @@ func postReview(rootCtx context.Context, store reviewstore.JobStore, runner Revi
 		go func(ctx context.Context, jobID, trID, model, promptKey, userComment string) {
 			_ = store.MarkRunning(ctx, jobID)
 			if err := runner.Preflight(ctx, trID); err != nil {
+				// The goroutine is the error boundary for the job: log the full
+				// cause chain once here; the stored message is user-facing only.
+				slog.ErrorContext(ctx, "review job failed", "stage", "preflight", "job_id", jobID, "tr", trID, "err", err, "cause", errors.Unwrap(err))
 				_ = store.MarkFailed(ctx, jobID, err.Error())
 				return
 			}
 			md, usage, runErr := runner.Run(ctx, trID, model, promptKey, userComment)
 			if runErr != nil {
+				slog.ErrorContext(ctx, "review job failed", "stage", "run", "job_id", jobID, "tr", trID, "model", model, "err", runErr)
 				_ = store.MarkFailed(ctx, jobID, runErr.Error())
 				return
 			}
