@@ -1,0 +1,22 @@
+version: "2"
+
+# Keep CI and local runs aligned, and allow per-linter tuning that the action
+# args cannot express.
+linters:
+  enable:
+    - dupl
+    - goconst
+    - gocyclo
+  settings:
+    goconst:
+      # Org convention (adtler, btpingo). Skips literals in composite literals
+      # (test fixtures, tool schemas) and in call arguments (slog keys, header
+      # names, error codes); goconst still checks assignments, comparisons and
+      # returns. golangci-lint >= v2.15 flagged ~25 such literals, mostly tests.
+      exclude-types:
+        - Call
+        - CompositeLit
+
+formatters:
+  enable:
+    - gofmt

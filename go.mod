@@ -1,6 +1,6 @@
 module github.com/hochfrequenz/ai-abap-code-review-service
 
-go 1.26.10
+go 1.27.0
 
 require (
 	github.com/Hochfrequenz/adtler v0.14.0
