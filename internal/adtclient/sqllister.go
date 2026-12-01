@@ -69,9 +69,10 @@ func (s *SQLTransportLister) GetTransportRequests(ctx context.Context, user, sta
 			continue
 		}
 		tr := &adt.TransportRequest{
-			Number: row[0],
-			Owner:  row[1],
-			Status: row[2],
+			Number:    row[0],
+			Owner:     row[1],
+			RawStatus: row[2],
+			State:     adt.TransportStateOf(row[2]),
 		}
 		entries = append(entries, trWithDate{tr: tr, date: row[3]})
 		trMap[row[0]] = tr
