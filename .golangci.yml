@@ -9,9 +9,10 @@ linters:
     - gocyclo
   settings:
     goconst:
-      # Most newly surfaced findings are repeated literals inside test fixtures
-      # and request/header composite literals. Excluding CompositeLit keeps
-      # goconst focused on duplicated magic strings in executable code.
+      # Org convention (adtler, btpingo). Skips literals in composite literals
+      # (test fixtures, tool schemas) and in call arguments (slog keys, header
+      # names, error codes); goconst still checks assignments, comparisons and
+      # returns. golangci-lint >= v2.15 flagged ~25 such literals, mostly tests.
       exclude-types:
         - Call
         - CompositeLit
