@@ -89,6 +89,12 @@ func NewRunner(tools *Tools, client anthropic.Client) *Runner {
 // back as *UserError, which keeps the technical cause reachable via Unwrap
 // for logging while Error() stays user-safe.
 func (r *Runner) Preflight(ctx context.Context, trID string) error {
+	// trID ends up in an ADT URL and in a SQL literal below: refuse anything
+	// that is not a transport number, even though the HTTP handler validates
+	// it already.
+	if !ValidTRNumber(trID) {
+		return fmt.Errorf("ungültige Transportauftragsnummer „%s“", trID)
+	}
 	objs, err := r.tools.ListTRObjects(ctx, trID)
 	if err != nil {
 		// SAP's transport organizer answered with its own not-found exception:
@@ -117,11 +123,6 @@ func (r *Runner) Preflight(ctx context.Context, trID string) error {
 	// (a) the transport genuinely has no objects, or
 	// (b) it is a SYST/CUST-type transport that the endpoint silently omits.
 	// Query E071 to distinguish the two cases.
-	// trID is embedded as a SQL literal: refuse anything that is not a
-	// transport number, even though the HTTP handler validates it already.
-	if !ValidTRNumber(trID) {
-		return fmt.Errorf("ungültige Transportauftragsnummer „%s“", trID)
-	}
 	q := fmt.Sprintf("SELECT TRKORR FROM E071 WHERE TRKORR = '%s'", trID)
 	res, err := r.tools.RunQuery(ctx, q, 1)
 	if err != nil {
