@@ -686,3 +686,28 @@ func TestRunner_Preflight_ServerError_StillSaysUnreachable(t *testing.T) {
 		t.Errorf("non-404 ADT errors keep the connection hint, got %v", err)
 	}
 }
+
+func TestRunner_Preflight_Bare404_KeepsConnectionHint(t *testing.T) {
+	// A 404 without SAP's not-found exception (inactive ICF node, wrong
+	// destination path) is a setup problem, not a missing transport.
+	fake := &fakeADTClient{trErr: &adt.ADTError{StatusCode: 404, Message: "<html>Not Found</html>"}}
+	runner := agent.NewRunner(agent.NewTools(fake), anthropic.NewClient(option.WithAPIKey("test")))
+
+	err := runner.Preflight(context.Background(), "S4UK900007")
+	if err == nil || !strings.Contains(err.Error(), "nicht erreichbar") {
+		t.Errorf("bare 404 must keep the connection hint, got %v", err)
+	}
+}
+
+func TestValidTRNumber(t *testing.T) {
+	for _, ok := range []string{"S4UK900123", "HFQK902166", "NPLK900014"} {
+		if !agent.ValidTRNumber(ok) {
+			t.Errorf("%q should be valid", ok)
+		}
+	}
+	for _, bad := range []string{"", "S4UK90012", "S4UX900123", "s4uk900123", "S4UK90012'", "S4'K900123", "S4UK900123 "} {
+		if agent.ValidTRNumber(bad) {
+			t.Errorf("%q should be invalid", bad)
+		}
+	}
+}

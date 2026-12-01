@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/Hochfrequenz/adtler/adt"
@@ -90,11 +91,15 @@ func NewRunner(tools *Tools, client anthropic.Client) *Runner {
 func (r *Runner) Preflight(ctx context.Context, trID string) error {
 	objs, err := r.tools.ListTRObjects(ctx, trID)
 	if err != nil {
-		// ADT answered, but the request is not on the connected system (e.g.
-		// an R/3 request while the app is bound to S/4). Not a connection issue.
-		if adt.ClassifyError(err) == adt.ErrorNotFound {
+		// SAP's transport organizer answered with its own not-found exception:
+		// the request is not on the connected system (e.g. an R/3 request while
+		// the app is bound to S/4). A bare 404 without that exception type
+		// (inactive ICF node, wrong destination path, proxy) is a setup problem
+		// and keeps the connection hint below.
+		var adtErr *adt.ADTError
+		if errors.As(err, &adtErr) && adtErr.Type == adt.ExceptionTypeResourceNotFound {
 			return &UserError{
-				Msg: fmt.Sprintf("Transportauftrag %q wurde auf dem angebundenen SAP-System nicht gefunden — bitte Nummer und System prüfen (es können nur Aufträge dieses Systems geprüft werden)", trID),
+				Msg: fmt.Sprintf("Transportauftrag „%s“ wurde auf dem angebundenen SAP-System nicht gefunden — bitte Nummer und System prüfen (es können nur Aufträge dieses Systems geprüft werden)", trID),
 				Err: err,
 			}
 		}
@@ -112,6 +117,11 @@ func (r *Runner) Preflight(ctx context.Context, trID string) error {
 	// (a) the transport genuinely has no objects, or
 	// (b) it is a SYST/CUST-type transport that the endpoint silently omits.
 	// Query E071 to distinguish the two cases.
+	// trID is embedded as a SQL literal: refuse anything that is not a
+	// transport number, even though the HTTP handler validates it already.
+	if !ValidTRNumber(trID) {
+		return fmt.Errorf("ungültige Transportauftragsnummer „%s“", trID)
+	}
 	q := fmt.Sprintf("SELECT TRKORR FROM E071 WHERE TRKORR = '%s'", trID)
 	res, err := r.tools.RunQuery(ctx, q, 1)
 	if err != nil {

@@ -628,3 +628,18 @@ func TestPost_PreflightUserError_StoresOnlyUserMessage(t *testing.T) {
 		t.Fatal("timeout waiting for MarkFailed to be called")
 	}
 }
+
+func TestPost_MalformedTRNumber_Returns400(t *testing.T) {
+	store := newFakeStore("00000000-0000-0000-0000-000000000022")
+	r := newRouter(store, &fakeRunner{}, ui.MustLoadTemplates())
+
+	body, _ := json.Marshal(map[string]string{"transport_request_id": "NPLK90001'", "model": "claude-opus-4-8", "prompt": "review_pedantic"})
+	req := httptest.NewRequest(http.MethodPost, "/api/reviews", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("malformed transport number must be rejected with 400, got %d", w.Code)
+	}
+}
