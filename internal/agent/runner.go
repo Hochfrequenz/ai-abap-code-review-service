@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/Hochfrequenz/adtler/adt"
 	"github.com/anthropics/anthropic-sdk-go"
 
 	"github.com/hochfrequenz/ai-abap-code-review-service/internal/reviewstore"
@@ -89,6 +90,14 @@ func NewRunner(tools *Tools, client anthropic.Client) *Runner {
 func (r *Runner) Preflight(ctx context.Context, trID string) error {
 	objs, err := r.tools.ListTRObjects(ctx, trID)
 	if err != nil {
+		// ADT answered, but the request is not on the connected system (e.g.
+		// an R/3 request while the app is bound to S/4). Not a connection issue.
+		if adt.ClassifyError(err) == adt.ErrorNotFound {
+			return &UserError{
+				Msg: fmt.Sprintf("Transportauftrag %q wurde auf dem angebundenen SAP-System nicht gefunden — bitte Nummer und System prüfen (es können nur Aufträge dieses Systems geprüft werden)", trID),
+				Err: err,
+			}
+		}
 		return &UserError{
 			Msg: "ADT nicht erreichbar — bitte SAP-Verbindung und Cloud-Connector prüfen",
 			Err: err,

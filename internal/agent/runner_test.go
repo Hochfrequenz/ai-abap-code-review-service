@@ -658,3 +658,31 @@ func TestRunner_Preflight_QueryError_IsADTErrorNotEmptyTR(t *testing.T) {
 		t.Errorf("unexpected user-facing message: %q", err.Error())
 	}
 }
+
+func TestRunner_Preflight_TransportNotFound_SaysNotFound(t *testing.T) {
+	cause := &adt.ADTError{StatusCode: 404, Type: "ExceptionResourceNotFound", Message: "Resource Transport Request/Task HFQK902166 does not exist."}
+	fake := &fakeADTClient{trErr: cause}
+	runner := agent.NewRunner(agent.NewTools(fake), anthropic.NewClient(option.WithAPIKey("test")))
+
+	err := runner.Preflight(context.Background(), "HFQK902166")
+	if !errors.Is(err, cause) {
+		t.Fatalf("Preflight must wrap the ADT cause for logging, got %v", err)
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "nicht gefunden") || !strings.Contains(msg, "HFQK902166") {
+		t.Errorf("404 must be reported as transport not found, got %q", msg)
+	}
+	if strings.Contains(msg, "nicht erreichbar") || strings.Contains(msg, "ExceptionResourceNotFound") {
+		t.Errorf("404 must not read as a connection problem nor leak SAP internals: %q", msg)
+	}
+}
+
+func TestRunner_Preflight_ServerError_StillSaysUnreachable(t *testing.T) {
+	fake := &fakeADTClient{trErr: &adt.ADTError{StatusCode: 502, Message: "bad gateway"}}
+	runner := agent.NewRunner(agent.NewTools(fake), anthropic.NewClient(option.WithAPIKey("test")))
+
+	err := runner.Preflight(context.Background(), "S4UK900007")
+	if err == nil || !strings.Contains(err.Error(), "nicht erreichbar") {
+		t.Errorf("non-404 ADT errors keep the connection hint, got %v", err)
+	}
+}
