@@ -15,6 +15,7 @@ import (
 	"github.com/Hochfrequenz/adtler/adt"
 	"github.com/gin-gonic/gin"
 	"github.com/hochfrequenz/ai-abap-code-review-service/examples/aireview"
+	"github.com/hochfrequenz/ai-abap-code-review-service/internal/agent"
 	"github.com/hochfrequenz/ai-abap-code-review-service/internal/reviewstore"
 	"github.com/hochfrequenz/ai-abap-code-review-service/internal/ui"
 )
@@ -604,5 +605,26 @@ func TestPost_UserCommentTooLong_Returns400(t *testing.T) {
 
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("comment over 2000 chars must return 400, got %d — body: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestPost_PreflightUserError_StoresOnlyUserMessage(t *testing.T) {
+	store := newFakeStore("00000000-0000-0000-0000-000000000021")
+	tmpl := ui.MustLoadTemplates()
+	runner := &fakeRunner{preflightErr: &agent.UserError{Msg: "X", Err: errors.New("secret 403")}}
+	r := newRouter(store, runner, tmpl)
+
+	body, _ := json.Marshal(map[string]string{"transport_request_id": "NPLK000001", "model": "claude-opus-4-8", "prompt": "review_pedantic"})
+	req := httptest.NewRequest(http.MethodPost, "/api/reviews", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(httptest.NewRecorder(), req)
+
+	select {
+	case msg := <-store.failedCh:
+		if msg != "X" {
+			t.Errorf("MarkFailed must store only the user message, got %q", msg)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout waiting for MarkFailed to be called")
 	}
 }
