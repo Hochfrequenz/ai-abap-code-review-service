@@ -7,7 +7,7 @@ import (
 	"net/http"
 
 	"github.com/Hochfrequenz/adtler/adt"
-	sapmcpconfig "github.com/Hochfrequenz/sap-mcp-config"
+	sapmcpconfig "github.com/Hochfrequenz/sap-mcp-config/v2"
 	"github.com/hochfrequenz/btpingo"
 )
 

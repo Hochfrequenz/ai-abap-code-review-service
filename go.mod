@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/Hochfrequenz/adtler v0.14.0
-	github.com/Hochfrequenz/sap-mcp-config v1.1.1
+	github.com/Hochfrequenz/sap-mcp-config/v2 v2.0.0
 	github.com/anthropics/anthropic-sdk-go v1.84.0
 	github.com/corbym/gocrest v1.3.0
 	github.com/gin-gonic/gin v1.12.0
@@ -15,7 +15,6 @@ require (
 )
 
 require (
-	github.com/Hochfrequenz/sap-mcp-config/v2 v2.0.0 // indirect
 	github.com/MicahParks/jwkset v0.11.4 // indirect
 	github.com/MicahParks/keyfunc/v3 v3.9.1 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect

@@ -6,8 +6,6 @@ cloud.google.com/go/compute/metadata v0.5.0 h1:Zr0eK8JbFv6+Wi4ilXAR8FJ3wyNdpxHKJ
 cloud.google.com/go/compute/metadata v0.5.0/go.mod h1:aHnloV2TPI38yx4s9+wAZhHykWvVCfu7hQbF+9CWoiY=
 github.com/Hochfrequenz/adtler v0.14.0 h1:Z/s4yy8bdZTJ3Ob3bhMKOoC+Wk1Mblb+7o2OrPxJW6I=
 github.com/Hochfrequenz/adtler v0.14.0/go.mod h1:LNePBohq3ptkPA6iSHVHZzB6RHlwNBV4CuxVCqGaeUE=
-github.com/Hochfrequenz/sap-mcp-config v1.1.1 h1:FCpazy8/qaw+UNxQkRbMiQrEeiDHgw9aKchwLMFfnyo=
-github.com/Hochfrequenz/sap-mcp-config v1.1.1/go.mod h1:FYNXWpfH16558Ai3BxYbJeTnKelaOqwbxi4TiFeYWsY=
 github.com/Hochfrequenz/sap-mcp-config/v2 v2.0.0 h1:vv6GQ4sgvkZpM/+gISxqRwK6JgybeGhsflZ4kKtF4aU=
 github.com/Hochfrequenz/sap-mcp-config/v2 v2.0.0/go.mod h1:Zje5Y8lphBOtoip9Yjn4PMU2PcwnR7kz58BIrwKiqYc=
 github.com/MicahParks/jwkset v0.11.4 h1:sm6pqlEpa1YDu82Hoxho/O+Y291lPcksNImVIsV74gg=
