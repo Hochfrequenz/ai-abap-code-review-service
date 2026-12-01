@@ -45,7 +45,7 @@ jobs:
         uses: golangci/golangci-lint-action@v9
         with:
           version: v2.15.0
-          args: --enable dupl,goconst,goconst,gocyclo
+          args: --enable dupl,goconst,gocyclo
 
       - name: gofmt (diff-only, fails on drift)
         run: golangci-lint fmt --diff --enable gofmt

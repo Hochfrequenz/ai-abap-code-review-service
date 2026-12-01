@@ -434,7 +434,7 @@ func TestRunner_UsesSpecifiedPrompt(t *testing.T) {
 	}
 	want := agent.AllowedPrompts()["review_analytical"].Text
 	if capturedSystemPrompt != want {
-		// min() is a builtin in Go 1.21+ (this module uses go 1.26)
+		// min() is a builtin in Go 1.21+ (this module targets a newer Go)
 		t.Errorf("wrong system prompt sent to Claude API\ngot:  %q\nwant: %q", capturedSystemPrompt[:min(80, len(capturedSystemPrompt))], want[:min(80, len(want))])
 	}
 }
