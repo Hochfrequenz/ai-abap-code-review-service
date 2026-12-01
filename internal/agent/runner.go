@@ -4,8 +4,10 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 
+	"github.com/Hochfrequenz/adtler/adt"
 	"github.com/anthropics/anthropic-sdk-go"
 
 	"github.com/hochfrequenz/ai-abap-code-review-service/internal/reviewstore"
@@ -87,8 +89,26 @@ func NewRunner(tools *Tools, client anthropic.Client) *Runner {
 // back as *UserError, which keeps the technical cause reachable via Unwrap
 // for logging while Error() stays user-safe.
 func (r *Runner) Preflight(ctx context.Context, trID string) error {
+	// trID ends up in an ADT URL and in a SQL literal below: refuse anything
+	// that is not a transport number, even though the HTTP handler validates
+	// it already.
+	if !ValidTRNumber(trID) {
+		return fmt.Errorf("ungültige Transportauftragsnummer „%s“", trID)
+	}
 	objs, err := r.tools.ListTRObjects(ctx, trID)
 	if err != nil {
+		// SAP's transport organizer answered with its own not-found exception:
+		// the request is not on the connected system (e.g. an R/3 request while
+		// the app is bound to S/4). A bare 404 without that exception type
+		// (inactive ICF node, wrong destination path, proxy) is a setup problem
+		// and keeps the connection hint below.
+		var adtErr *adt.ADTError
+		if errors.As(err, &adtErr) && adtErr.Type == adt.ExceptionTypeResourceNotFound {
+			return &UserError{
+				Msg: fmt.Sprintf("Transportauftrag „%s“ wurde auf dem angebundenen SAP-System nicht gefunden — bitte Nummer und System prüfen (es können nur Aufträge dieses Systems geprüft werden)", trID),
+				Err: err,
+			}
+		}
 		return &UserError{
 			Msg: "ADT nicht erreichbar — bitte SAP-Verbindung und Cloud-Connector prüfen",
 			Err: err,

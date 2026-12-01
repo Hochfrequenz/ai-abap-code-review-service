@@ -42,7 +42,8 @@ type TransportRequestLister interface {
 
 type reviewRequest struct {
 	// TransportRequestID is a SAP CTS transport request number.
-	// Format: 2-letter system prefix + K + 6 digits, all uppercase — e.g. NPLK900014.
+	// Format: 3-character system ID + K + 6 digits, all uppercase — e.g. NPLK900014.
+	// The binding tag is a cheap first gate; agent.ValidTRNumber enforces the format.
 	// form tag covers HTMX's default application/x-www-form-urlencoded submissions;
 	// json tag covers direct API calls with Content-Type: application/json.
 	TransportRequestID string `json:"transport_request_id" form:"transport_request_id" binding:"required,uppercase,min=9,max=10"`
@@ -85,6 +86,12 @@ func postReview(rootCtx context.Context, store reviewstore.JobStore, runner Revi
 		// and JSON (direct API calls).
 		if err := c.ShouldBind(&req); err != nil {
 			ginpingo.AbortError(c, http.StatusBadRequest, btpingo.CodeInvalidRequest, "transport_request_id is required", nil)
+			return
+		}
+
+		if !agent.ValidTRNumber(req.TransportRequestID) {
+			ginpingo.AbortError(c, http.StatusBadRequest, btpingo.CodeInvalidRequest,
+				"Transportauftragsnummer ungültig — erwartet z. B. S4UK900123", nil)
 			return
 		}
 
