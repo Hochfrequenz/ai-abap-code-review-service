@@ -644,3 +644,17 @@ func TestRunner_Preflight_ADTError_KeepsCause(t *testing.T) {
 		t.Errorf("user-facing message must not contain the technical cause: %q", err.Error())
 	}
 }
+
+func TestRunner_Preflight_QueryError_IsADTErrorNotEmptyTR(t *testing.T) {
+	cause := errors.New("proxy: 403 Forbidden")
+	fake := &fakeADTClient{trObjects: nil, queryErr: cause}
+	runner := agent.NewRunner(agent.NewTools(fake), anthropic.NewClient(option.WithAPIKey("test")))
+
+	err := runner.Preflight(context.Background(), "NPLK000001")
+	if !errors.Is(err, cause) {
+		t.Fatalf("a failed E071 query must surface as an ADT error wrapping the cause, got %v", err)
+	}
+	if strings.Contains(err.Error(), "403") || strings.Contains(err.Error(), "Nummer prüfen") {
+		t.Errorf("unexpected user-facing message: %q", err.Error())
+	}
+}

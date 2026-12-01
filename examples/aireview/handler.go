@@ -131,7 +131,7 @@ func postReview(rootCtx context.Context, store reviewstore.JobStore, runner Revi
 			if err := runner.Preflight(ctx, trID); err != nil {
 				// The goroutine is the error boundary for the job: log the full
 				// cause chain once here; the stored message is user-facing only.
-				slog.ErrorContext(ctx, "review job failed", "stage", "preflight", "job_id", jobID, "tr", trID, "err", err, "cause", errors.Unwrap(err))
+				slog.ErrorContext(ctx, "review job failed", "stage", "preflight", "job_id", jobID, "tr", trID, "err", err, "cause", preflightCause(err))
 				_ = store.MarkFailed(ctx, jobID, err.Error())
 				return
 			}
@@ -233,4 +233,14 @@ func allowedPromptKeys() string {
 	}
 	sort.Strings(keys)
 	return strings.Join(keys, ", ")
+}
+
+// preflightCause returns the technical cause wrapped in an *agent.UserError,
+// or err itself when it carries no separate cause.
+func preflightCause(err error) error {
+	var ue *agent.UserError
+	if errors.As(err, &ue) && ue.Err != nil {
+		return ue.Err
+	}
+	return err
 }

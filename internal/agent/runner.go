@@ -83,7 +83,9 @@ func NewRunner(tools *Tools, client anthropic.Client) *Runner {
 
 // Preflight checks that trID refers to a transport with at least one reviewable
 // object (non-empty ADT URI) before any AI tokens are spent.
-// Returns a German user-facing error if the check fails.
+// Returns a German user-facing error if the check fails. ADT failures come
+// back as *UserError, which keeps the technical cause reachable via Unwrap
+// for logging while Error() stays user-safe.
 func (r *Runner) Preflight(ctx context.Context, trID string) error {
 	objs, err := r.tools.ListTRObjects(ctx, trID)
 	if err != nil {
@@ -103,7 +105,13 @@ func (r *Runner) Preflight(ctx context.Context, trID string) error {
 	// Query E071 to distinguish the two cases.
 	q := fmt.Sprintf("SELECT TRKORR FROM E071 WHERE TRKORR = '%s'", trID)
 	res, err := r.tools.RunQuery(ctx, q, 1)
-	if err != nil || res == nil || len(res.Rows) == 0 {
+	if err != nil {
+		return &UserError{
+			Msg: "ADT nicht erreichbar — bitte SAP-Verbindung und Cloud-Connector prüfen",
+			Err: fmt.Errorf("E071 fallback query: %w", err),
+		}
+	}
+	if res == nil || len(res.Rows) == 0 {
 		return fmt.Errorf("keine Objekte im Transportauftrag %q gefunden — bitte Nummer prüfen", trID)
 	}
 	// E071 has rows but the ADT endpoint returned nothing: SYST/CUST transport.
