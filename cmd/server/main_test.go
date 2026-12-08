@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +17,9 @@ import (
 
 	"github.com/hochfrequenz/btpingo"
 	"github.com/hochfrequenz/btpingo/ginpingo"
+
+	"github.com/hochfrequenz/ai-abap-code-review-service/internal/reviewstore"
+	"github.com/hochfrequenz/ai-abap-code-review-service/internal/ui"
 )
 
 // Test_healthzHandler_Returns503_WhenRequiredEnvVarMissing pins that /healthz
@@ -242,4 +247,29 @@ func Test_securityHeaders_NoStoreOnAPIPaths(t *testing.T) {
 	// Other headers stay set on /api/* too.
 	then.AssertThat(t, w.Header().Get("Strict-Transport-Security"),
 		is.EqualTo("max-age=31536000; includeSubDomains"))
+}
+
+// Test_buildRouter_ReadyzAnswersWithoutJWT pins that /readyz answers GET and
+// HEAD through the real router without a token: a readiness check carries
+// none, so mounting it under the JWT group would turn every check into a 401.
+// The /api/me request is the control that the router does enforce the JWT.
+func Test_buildRouter_ReadyzAnswersWithoutJWT(t *testing.T) {
+	calls := 0
+	ready := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusOK)
+	})
+	r := buildRouter(nil, slog.New(slog.NewTextHandler(io.Discard, nil)), reviewstore.NewMemoryStore(),
+		nil, nil, ui.MustLoadTemplates(), ready, context.Background())
+
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(method, "/readyz", nil))
+		then.AssertThat(t, w.Code, is.EqualTo(http.StatusOK))
+	}
+	then.AssertThat(t, calls, is.EqualTo(2))
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/me", nil))
+	then.AssertThat(t, w.Code, is.EqualTo(http.StatusUnauthorized))
 }
