@@ -94,58 +94,72 @@ func Test_Readiness_WithBreakerGate_DoesNotProbeAfterRejection(t *testing.T) {
 	}
 }
 
-func Test_Probe_SendsCredentialsClientAndAccept(t *testing.T) {
-	s := newSAPStub(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})
-	sap := stubSAP(t, s)
+// workingSAP answers like an ADT node with a valid technical user: the CSRF
+// preflight gets a token and a session cookie, the data preview one row.
+// dataPreviewStatus, if set, replaces the data preview's answer.
+func workingSAP(dataPreviewStatus int) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/sap/bc/adt/discovery":
+			w.Header().Set("X-CSRF-Token", "token")
+			http.SetCookie(w, &http.Cookie{Name: "SAP_SESSIONID_ABC_100", Value: "session", Path: "/"})
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodPost && r.URL.Path == "/sap/bc/adt/datapreview/freestyle":
+			if dataPreviewStatus != 0 {
+				w.WriteHeader(dataPreviewStatus)
+				return
+			}
+			w.Header().Set("Content-Type", "application/xml")
+			_, _ = w.Write([]byte(`<?xml version="1.0" encoding="utf-8"?>
+<dataPreview:tableData xmlns:dataPreview="http://www.sap.com/adt/dataPreview">
+  <dataPreview:totalRows>1</dataPreview:totalRows>
+  <dataPreview:columns><dataPreview:metadata dataPreview:name="TRKORR" dataPreview:type="C"/>
+  <dataPreview:dataSet><dataPreview:data>ABCK900001</dataPreview:data></dataPreview:dataSet></dataPreview:columns>
+</dataPreview:tableData>`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}
+}
 
-	if err := sap.Probe(context.Background()); err != nil {
-		t.Fatalf("Probe: %v", err)
+func Test_Probe_RunsTheQueryThroughAdtlersSession(t *testing.T) {
+	s := newSAPStub(t, workingSAP(0))
+	sap := stubSAP(t, s)
+	ctx := context.Background()
+
+	for i := 0; i < 2; i++ {
+		if err := sap.Probe(ctx); err != nil {
+			t.Fatalf("Probe #%d: %v", i+1, err)
+		}
 	}
 	r := s.last.Load()
-	if r.Method != http.MethodGet || r.URL.Path != probePath {
-		t.Fatalf("probe sent %s %s, want GET %s", r.Method, r.URL.Path, probePath)
-	}
-	if u, p, ok := r.BasicAuth(); !ok || u != "TECHUSER" || p != "secret" {
-		t.Fatalf("probe Basic auth = %q/%q (ok=%v), want the destination's user", u, p, ok)
+	if r.Method != http.MethodPost || r.URL.Path != "/sap/bc/adt/datapreview/freestyle" {
+		t.Fatalf("probe sent %s %s, want the data preview POST", r.Method, r.URL.Path)
 	}
 	if got := r.Header.Get("sap-client"); got != "100" {
 		t.Fatalf("sap-client = %q, want 100", got)
 	}
-	if got := r.Header.Get("Accept"); !strings.Contains(got, "application/atomsvc+xml") {
-		t.Fatalf("Accept = %q, want the discovery media type", got)
+	// The probe must ride adtler's SAP session like real traffic does, so
+	// that it and the real calls are judged by the breaker on the same logon.
+	if c, err := r.Cookie("SAP_SESSIONID_ABC_100"); err != nil || c.Value != "session" {
+		t.Fatalf("probe did not send adtler's session cookie (err=%v)", err)
+	}
+	// One CSRF preflight for the session, then one query per probe.
+	if got := s.requests.Load(); got != 3 {
+		t.Fatalf("SAP saw %d requests, want 3", got)
+	}
+	if got := sap.Breaker.State(destinationName); got != btpingo.BreakerClosed {
+		t.Fatalf("breaker state = %v, want closed after accepted calls", got)
 	}
 }
 
 func Test_Probe_Non2xxIsNotReady(t *testing.T) {
-	for _, status := range []int{http.StatusFound, http.StatusForbidden, http.StatusInternalServerError} {
-		s := newSAPStub(t, func(w http.ResponseWriter, _ *http.Request) {
-			if status == http.StatusFound {
-				w.Header().Set("Location", "/sap/public/bc/icf/logon")
-			}
-			w.WriteHeader(status)
-		})
+	for _, status := range []int{http.StatusForbidden, http.StatusInternalServerError} {
+		s := newSAPStub(t, workingSAP(status))
 		sap := stubSAP(t, s)
 		if err := sap.Probe(context.Background()); err == nil {
-			t.Fatalf("status %d: Probe returned nil, want an error", status)
+			t.Fatalf("data preview status %d: Probe returned nil, want an error", status)
 		}
-		if got := s.requests.Load(); got != 1 {
-			t.Fatalf("status %d: SAP saw %d requests, want 1 (redirects are not followed)", status, got)
-		}
-	}
-}
-
-func Test_AcceptedLogon_ClosesBreaker(t *testing.T) {
-	s := newSAPStub(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})
-	sap := stubSAP(t, s)
-	if err := sap.Probe(context.Background()); err != nil {
-		t.Fatalf("Probe: %v", err)
-	}
-	if got := sap.Breaker.State(destinationName); got != btpingo.BreakerClosed {
-		t.Fatalf("breaker state = %v, want closed after a 2xx", got)
 	}
 }
 

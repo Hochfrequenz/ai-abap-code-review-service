@@ -57,7 +57,8 @@ func main() {
 	}
 	adtClient := sap.Client
 	// /readyz checks the whole on-prem chain (Destination, Connectivity
-	// proxy, Cloud Connector, ADT node, technical user) with one cached GET.
+	// proxy, Cloud Connector, ADT node, technical user) with one cached ADT
+	// query through the adtler client.
 	// The gate answers "not ready" without calling SAP while the logon
 	// breaker refuses calls, so the probe never sends a rejected password
 	// the breaker would not send. Never use it as the CF health check: see
@@ -296,8 +297,8 @@ func buildRouter(
 // /readyz is for operators and monitoring, never for the CF health check
 // (manifest health-check-type): a health check that depends on SAP turns a
 // Cloud Connector outage or an open logon breaker into a restart loop, and
-// every restart spends the breaker's failed-logon budget again. /healthz stays
-// the dependency-free liveness endpoint.
+// every restart spends the breaker's failed-logon budget again. The manifest
+// sets no health-check-type today, so CF checks the port.
 func registerReadyz(r gin.IRoutes, ready http.Handler) {
 	r.GET("/readyz", gin.WrapH(ready))
 	r.HEAD("/readyz", gin.WrapH(ready))

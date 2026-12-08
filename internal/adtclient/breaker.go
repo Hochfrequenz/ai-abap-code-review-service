@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
-	sapmcpconfig "github.com/Hochfrequenz/sap-mcp-config/v2"
+	"github.com/Hochfrequenz/adtler/adt"
 	"github.com/hochfrequenz/btpingo"
 )
 
@@ -52,45 +52,29 @@ func (t *breakerTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	return resp, err
 }
 
-// probePath is the ADT discovery document: the same ICF node and the same
-// request adtler's CSRF preflight sends first, so the probe tests exactly the
-// logon every review depends on.
-const probePath = "/sap/bc/adt/discovery"
+// probeQuery is the readiness probe's ADT call: one row of E070 through
+// ADT's data preview. It is the same kind of call the transport list and the
+// review preflight make (SQLTransportLister, Runner.Preflight), so it needs no
+// authorization the service does not already need, and "ready" means the
+// service's own calls work.
+const probeQuery = "SELECT TRKORR FROM E070"
 
-// discoveryProbe returns the readiness probe: one GET on the discovery
-// document with the destination's Basic credentials, through rt (the
-// breaker-guarded transport). It does not use adtler's client because that
-// client keeps a session cookie and fetches discovery only once; the probe
-// must send the credentials and reach SAP every time it runs.
+// adtProbe returns the readiness probe: probeQuery through the adtler client.
 //
-// Redirects are not followed: a 3xx (for example to a logon page) is not a
-// working ADT node. The body is not read; only the status matters.
-func discoveryProbe(cfg sapmcpconfig.SAPSystem, rt http.RoundTripper) func(context.Context) error {
-	hc := &http.Client{
-		Transport: rt,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
+// The probe deliberately goes through adtler rather than a separate
+// http.Client. adtler keeps a cookie jar, so its requests authenticate with
+// the SAP session cookie while the session lives and send the password only
+// when a new session starts. A cookie-less probe would log on with the
+// password on every run while real traffic rides the session; with one
+// breaker shared by both, a session-borne call could close a breaker the
+// probe had opened, the next probe would reopen it, and each cycle would cost
+// a failed logon the latch never counts. It would also open a new SAP security
+// session on every probe. Through adtler, the probe and real traffic log on
+// the same way and the breaker judges one thing.
+func adtProbe(client adt.Client) func(context.Context) error {
 	return func(ctx context.Context) error {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, cfg.Host+probePath, nil)
-		if err != nil {
+		if _, err := client.RunQuery(ctx, probeQuery, 1); err != nil {
 			return fmt.Errorf("readiness probe: %w", err)
-		}
-		req.SetBasicAuth(cfg.User, cfg.Password)
-		if cfg.Client != "" {
-			req.Header.Set("sap-client", cfg.Client)
-		}
-		// S/4 answers this GET with 400 when no Accept is sent; same value
-		// as adtler's preflight.
-		req.Header.Set("Accept", "application/atomsvc+xml, */*")
-		resp, err := hc.Do(req)
-		if err != nil {
-			return fmt.Errorf("readiness probe: %w", err)
-		}
-		_ = resp.Body.Close()
-		if resp.StatusCode < 200 || resp.StatusCode > 299 {
-			return fmt.Errorf("readiness probe: %s answered HTTP %d", probePath, resp.StatusCode)
 		}
 		return nil
 	}

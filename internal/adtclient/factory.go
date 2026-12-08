@@ -31,8 +31,8 @@ type SAP struct {
 	// Breaker guards the technical user of the destination against an SAP
 	// user lock. Its Gate method is the readiness gate.
 	Breaker *btpingo.LogonBreaker
-	// Probe is the readiness probe for btpingo.NewReadiness: one GET on the
-	// ADT discovery document, through Breaker.
+	// Probe is the readiness probe for btpingo.NewReadiness: one ADT data
+	// preview query through Client, and so through Breaker.
 	Probe func(ctx context.Context) error
 }
 
@@ -81,9 +81,10 @@ func NewFromBTPEnv(ctx context.Context, env btpingo.Env) (*SAP, error) {
 // Split from NewFromBTPEnv so tests can hand in a plain transport.
 func newSAP(cfg sapmcpconfig.SAPSystem, base http.RoundTripper, breaker *btpingo.LogonBreaker) *SAP {
 	guarded := &breakerTransport{breaker: breaker, destName: destinationName, next: base}
+	client := adt.NewClientWithTransport(cfg, guarded)
 	return &SAP{
-		Client:  adt.NewClientWithTransport(cfg, guarded),
+		Client:  client,
 		Breaker: breaker,
-		Probe:   discoveryProbe(cfg, guarded),
+		Probe:   adtProbe(client),
 	}
 }
