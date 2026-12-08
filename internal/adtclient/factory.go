@@ -21,10 +21,25 @@ const (
 	sapClientNumber = "100"
 )
 
+// SAP is the on-premise connection NewFromBTPEnv builds: the adtler client,
+// the logon breaker every one of its requests goes through, and a readiness
+// probe that goes through the same breaker.
+type SAP struct {
+	// Client is the adtler client. Every HTTP request it sends, the CSRF
+	// preflight included, passes Breaker first.
+	Client adt.Client
+	// Breaker guards the technical user of the destination against an SAP
+	// user lock. Its Gate method is the readiness gate.
+	Breaker *btpingo.LogonBreaker
+	// Probe is the readiness probe for btpingo.NewReadiness: one GET on the
+	// ADT discovery document, through Breaker.
+	Probe func(ctx context.Context) error
+}
+
 // NewFromBTPEnv builds an adtler Client that routes through the BTP
 // Connectivity service's SOCKS5 proxy to the on-premise SAP system.
 // This is the single place in the service that bridges btpingo and adtler.
-func NewFromBTPEnv(ctx context.Context, env btpingo.Env) (adt.Client, error) {
+func NewFromBTPEnv(ctx context.Context, env btpingo.Env) (*SAP, error) {
 	// NewTokenFetcher takes an optional *http.Client (nil = 10s default).
 	// Fetch takes (ctx, tokenBaseURL, clientID, clientSecret); env.Dest.URL
 	// is the XSUAA token base URL from the destination service binding.
@@ -59,5 +74,16 @@ func NewFromBTPEnv(ctx context.Context, env btpingo.Env) (adt.Client, error) {
 		Password: dest.Password,
 		Client:   sapClientNumber,
 	}
-	return adt.NewClientWithTransport(cfg, transport), nil
+	return newSAP(cfg, transport, btpingo.NewLogonBreaker()), nil
+}
+
+// newSAP wires the client and the probe to one breaker-guarded transport.
+// Split from NewFromBTPEnv so tests can hand in a plain transport.
+func newSAP(cfg sapmcpconfig.SAPSystem, base http.RoundTripper, breaker *btpingo.LogonBreaker) *SAP {
+	guarded := &breakerTransport{breaker: breaker, destName: destinationName, next: base}
+	return &SAP{
+		Client:  adt.NewClientWithTransport(cfg, guarded),
+		Breaker: breaker,
+		Probe:   discoveryProbe(cfg, guarded),
+	}
 }

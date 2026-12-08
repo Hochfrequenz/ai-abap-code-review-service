@@ -165,6 +165,24 @@ The health endpoint checks for required env vars at runtime.
 If the key is missing it returns `503 {"error":{"code":"internal","message":"server misconfigured: missing required environment variables: ANTHROPIC_API_KEY"}}` — this is intentional.
 Set the key via `cf set-env <your-app-name> ANTHROPIC_API_KEY sk-ant-...` then `cf restage`.
 
+### `/readyz`: is the SAP connection working?
+
+`GET /readyz` (unauthenticated, like `/healthz`) checks the whole on-premise chain — Destination service, Connectivity proxy, Cloud Connector, the ADT node and the technical user's logon — with one GET on `/sap/bc/adt/discovery`.
+It answers `200 {"status":"ok","upstream":"ok"}` or `503 {"status":"degraded","upstream":"unreachable"}`, never any error detail; the cause is in the app log (`readiness probe failed`).
+The result is cached for 30 s, so anonymous callers cause at most one SAP request per 30 s.
+`/healthz` stays the CF health check on purpose: a health check that depends on SAP would turn a Cloud Connector outage into app restarts.
+
+### Wrong SAP password: the logon breaker
+
+The destination authenticates with Basic auth, and SAP locks the technical user after `login/fails_to_user_lock` failed logons (SAP default: 5).
+Every ADT request goes through a logon breaker ([`btpingo.LogonBreaker`](https://pkg.go.dev/github.com/hochfrequenz/btpingo#LogonBreaker)): after SAP rejects the logon once (HTTP 401), the app stops sending the password — reviews fail with "ADT nicht erreichbar", the transport list stays empty and `/readyz` answers 503 without calling SAP.
+Every 15 minutes one probe is let through; if SAP rejects that one too, the breaker stays shut until the app restarts.
+The app log shows `on-premise logon rejected, logon breaker open` at ERROR.
+
+The destination is read once at startup, so a password corrected in the destination takes effect only after `cf restart`.
+If the cause was on the SAP side instead (the user was locked, or its password changed), fix it there; the next probe closes the breaker, or, if it has already shut for good, `cf restart` the app.
+Each start spends up to two failed logons before the breaker shuts (up to four if something between BTP and SAP strips SAP's `WWW-Authenticate` challenge), so fix the cause before restarting, and restart once.
+
 ### JWT `user_name` is an email, not a SAP username
 
 The XSUAA JWT claim `user_name` contains the user's BTP email address (e.g. `user@example.com`).

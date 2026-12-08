@@ -243,3 +243,24 @@ func Test_securityHeaders_NoStoreOnAPIPaths(t *testing.T) {
 	then.AssertThat(t, w.Header().Get("Strict-Transport-Security"),
 		is.EqualTo("max-age=31536000; includeSubDomains"))
 }
+
+// Test_registerReadyz_MountsGetAndHeadWithoutJWT pins that /readyz answers
+// GET and HEAD on the root router: a readiness check carries no token, so
+// mounting it under the JWT group would turn every check into a 401.
+func Test_registerReadyz_MountsGetAndHeadWithoutJWT(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	calls := 0
+	registerReadyz(r, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		req := httptest.NewRequest(method, "/readyz", nil)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		then.AssertThat(t, w.Code, is.EqualTo(http.StatusOK))
+	}
+	then.AssertThat(t, calls, is.EqualTo(2))
+}

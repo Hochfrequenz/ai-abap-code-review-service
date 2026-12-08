@@ -50,11 +50,19 @@ func main() {
 		os.Exit(1)
 	}
 
-	adtClient, err := adtclient.NewFromBTPEnv(ctx, *env)
+	sap, err := adtclient.NewFromBTPEnv(ctx, *env)
 	if err != nil {
 		logger.Error("adtler client init failed", "err", err)
 		os.Exit(1)
 	}
+	adtClient := sap.Client
+	// /readyz checks the whole on-prem chain (Destination, Connectivity
+	// proxy, Cloud Connector, ADT node, technical user) with one cached GET.
+	// The gate answers "not ready" without calling SAP while the logon
+	// breaker refuses calls, so the probe never sends a rejected password
+	// the breaker would not send. Never use it as the CF health check: see
+	// registerReadyz.
+	ready := btpingo.NewReadiness(sap.Probe, btpingo.WithReadinessGate(sap.Breaker.Gate))
 
 	// Use SQL-based TR lister — the ADT transport organizer tree endpoint only returns
 	// standard K-type requests and misses SYST/CUST types used in S/4HANA.
@@ -75,7 +83,7 @@ func main() {
 	runner := agent.NewRunner(agentTools, claudeClient)
 	tmpl := ui.MustLoadTemplates()
 
-	r := buildRouter(validator, logger, store, runner, sqlLister, tmpl, ctx)
+	r := buildRouter(validator, logger, store, runner, sqlLister, tmpl, ready, ctx)
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -206,6 +214,7 @@ func buildRouter(
 	runner aireview.ReviewRunner,
 	lister aireview.TransportRequestLister,
 	tmpl ui.Templates,
+	ready http.Handler,
 	rootCtx context.Context,
 ) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
@@ -235,6 +244,7 @@ func buildRouter(
 
 	r.GET("/healthz", healthzHandler([]string{"ANTHROPIC_API_KEY"}))
 	r.GET("/version", versionHandler())
+	registerReadyz(r, ready)
 
 	api := r.Group("/api")
 	api.Use(ginpingo.JWT(validator))
@@ -275,6 +285,22 @@ func buildRouter(
 	aireview.Register(api, rootCtx, store, runner, lister, tmpl)
 
 	return r
+}
+
+// registerReadyz mounts the readiness handler on GET and HEAD /readyz, on the
+// root router outside the JWT group: a readiness check carries no token.
+// btpingo.Readiness bounds what an anonymous caller can cause (one SAP
+// request per TTL, shared between concurrent callers) and learn (two constant
+// bodies, no error text).
+//
+// /readyz is for operators and monitoring, never for the CF health check
+// (manifest health-check-type): a health check that depends on SAP turns a
+// Cloud Connector outage or an open logon breaker into a restart loop, and
+// every restart spends the breaker's failed-logon budget again. /healthz stays
+// the dependency-free liveness endpoint.
+func registerReadyz(r gin.IRoutes, ready http.Handler) {
+	r.GET("/readyz", gin.WrapH(ready))
+	r.HEAD("/readyz", gin.WrapH(ready))
 }
 
 // recoverPanic replaces gin.Recovery() so panic responses honour the
