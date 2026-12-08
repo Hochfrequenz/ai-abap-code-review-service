@@ -77,6 +77,14 @@ func NewFromBTPEnv(ctx context.Context, env btpingo.Env) (*SAP, error) {
 	return newSAP(cfg, transport, btpingo.NewLogonBreaker()), nil
 }
 
+// Readiness returns the /readyz handler: Probe, gated by the breaker. The gate
+// answers "not ready" without calling SAP while the breaker refuses calls and
+// drops a cached "ready" as soon as a review call opens it, so /readyz never
+// reports ready while the technical user's logon is being rejected.
+func (s *SAP) Readiness() *btpingo.Readiness {
+	return btpingo.NewReadiness(s.Probe, btpingo.WithReadinessGate(s.Breaker.Gate))
+}
+
 // newSAP wires the client and the probe to one breaker-guarded transport.
 // Split from NewFromBTPEnv so tests can hand in a plain transport.
 func newSAP(cfg sapmcpconfig.SAPSystem, base http.RoundTripper, breaker *btpingo.LogonBreaker) *SAP {

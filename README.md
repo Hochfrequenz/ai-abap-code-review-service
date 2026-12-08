@@ -168,9 +168,10 @@ Set the key via `cf set-env <your-app-name> ANTHROPIC_API_KEY sk-ant-...` then `
 ### `/readyz`: is the SAP connection working?
 
 `GET /readyz` (unauthenticated, like `/healthz`) checks the whole on-premise chain — Destination service, Connectivity proxy, Cloud Connector, the ADT node and the technical user's logon — with one ADT data-preview query (`SELECT TRKORR FROM E070`, one row), the same kind of call the transport list makes.
+It goes through the same adtler client and SAP session as the reviews, so while that session is alive it checks the session rather than the password: a password changed in SAP shows up in `/readyz` once the session has ended.
 It answers `200 {"status":"ok","upstream":"ok"}` or `503 {"status":"degraded","upstream":"unreachable"}`, never any error detail; the cause is in the app log (`readiness probe failed`, at ERROR, at most once per 30 s per instance while SAP is unreachable — keep that in mind for alerts keyed on ERROR).
-The result is cached for 30 s, so anonymous callers cause at most one SAP request per 30 s per app instance.
-The probe uses the same SAP session as the review traffic, so it does not open a new SAP session on every run.
+The result is cached for 30 s, so anonymous callers cause at most one probe per 30 s per app instance (one ADT request, or up to three when the CSRF token or session has to be renewed); it does not open a new SAP session on every run.
+Right after the breaker closes, `/readyz` can still answer 503 for up to 30 s if a review call took the breaker's probe slot first; it heals on its own.
 Do not point the CF health check (`health-check-type` in `manifest.yml`, today the default port check) at `/readyz`: a health check that depends on SAP would turn a Cloud Connector outage into app restarts.
 
 ### Wrong SAP password: the logon breaker

@@ -77,10 +77,9 @@ func Test_WrongPassword_ReachesSAPOnce_AcrossClientAndProbe(t *testing.T) {
 	}
 }
 
-func Test_Readiness_WithBreakerGate_DoesNotProbeAfterRejection(t *testing.T) {
+func Test_Readiness_WrongPassword_DoesNotProbeAgain(t *testing.T) {
 	s := newSAPStub(t, rejectLogon)
-	sap := stubSAP(t, s)
-	ready := btpingo.NewReadiness(sap.Probe, btpingo.WithReadinessGate(sap.Breaker.Gate))
+	ready := stubSAP(t, s).Readiness()
 
 	for i := 0; i < 3; i++ {
 		w := httptest.NewRecorder()
@@ -91,6 +90,44 @@ func Test_Readiness_WithBreakerGate_DoesNotProbeAfterRejection(t *testing.T) {
 	}
 	if got := s.requests.Load(); got != 1 {
 		t.Fatalf("SAP saw %d logon attempts, want 1", got)
+	}
+}
+
+// Test_Readiness_GateDropsCachedReady pins the gate: a "ready" cached from
+// before must not be served once a review call has opened the breaker. The
+// cache alone (30 s TTL) would keep answering 200.
+func Test_Readiness_GateDropsCachedReady(t *testing.T) {
+	var reject atomic.Bool
+	ok := workingSAP(0)
+	s := newSAPStub(t, func(w http.ResponseWriter, r *http.Request) {
+		if reject.Load() {
+			rejectLogon(w, r)
+			return
+		}
+		ok(w, r)
+	})
+	sap := stubSAP(t, s)
+	ready := sap.Readiness()
+
+	w := httptest.NewRecorder()
+	ready.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("/readyz before rejection: status = %d, want 200", w.Code)
+	}
+
+	reject.Store(true)
+	if _, err := sap.Client.RunQuery(context.Background(), probeQuery, 1); err == nil {
+		t.Fatal("RunQuery after the password went bad: want an error")
+	}
+	before := s.requests.Load()
+
+	w = httptest.NewRecorder()
+	ready.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("/readyz after rejection: status = %d, want 503 (cached ready must be dropped)", w.Code)
+	}
+	if got := s.requests.Load(); got != before {
+		t.Fatalf("/readyz reached SAP %d more times while the breaker was open, want 0", got-before)
 	}
 }
 

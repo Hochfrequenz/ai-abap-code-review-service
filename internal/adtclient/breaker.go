@@ -53,24 +53,26 @@ func (t *breakerTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 }
 
 // probeQuery is the readiness probe's ADT call: one row of E070 through
-// ADT's data preview. It is the same kind of call the transport list and the
-// review preflight make (SQLTransportLister, Runner.Preflight), so it needs no
-// authorization the service does not already need, and "ready" means the
+// ADT's data preview. It is the same kind of call the transport list makes
+// (SQLTransportLister; the review preflight's E071 fallback too), so it needs
+// no authorization the service does not already need, and "ready" means the
 // service's own calls work.
 const probeQuery = "SELECT TRKORR FROM E070"
 
 // adtProbe returns the readiness probe: probeQuery through the adtler client.
 //
 // The probe deliberately goes through adtler rather than a separate
-// http.Client. adtler keeps a cookie jar, so its requests authenticate with
-// the SAP session cookie while the session lives and send the password only
-// when a new session starts. A cookie-less probe would log on with the
-// password on every run while real traffic rides the session; with one
-// breaker shared by both, a session-borne call could close a breaker the
+// http.Client, so that it sends exactly what real traffic sends: adtler puts
+// the Basic credentials on every request, together with the SAP session
+// cookie from its jar and its cached CSRF token. SAP is expected to
+// authenticate a request that carries a live security-session cookie by the
+// session rather than by the password (not measured here). A separate,
+// cookie-less probe would then log on differently from real traffic while
+// both share one breaker: a session-borne call could close a breaker the
 // probe had opened, the next probe would reopen it, and each cycle would cost
-// a failed logon the latch never counts. It would also open a new SAP security
-// session on every probe. Through adtler, the probe and real traffic log on
-// the same way and the breaker judges one thing.
+// a failed logon the latch never counts. It would also open a new SAP
+// security session on every probe. Through adtler, the probe and real traffic
+// are the same kind of request, and the breaker judges one thing.
 func adtProbe(client adt.Client) func(context.Context) error {
 	return func(ctx context.Context) error {
 		if _, err := client.RunQuery(ctx, probeQuery, 1); err != nil {

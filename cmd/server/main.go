@@ -56,14 +56,11 @@ func main() {
 		os.Exit(1)
 	}
 	adtClient := sap.Client
-	// /readyz checks the whole on-prem chain (Destination, Connectivity
-	// proxy, Cloud Connector, ADT node, technical user) with one cached ADT
-	// query through the adtler client.
-	// The gate answers "not ready" without calling SAP while the logon
-	// breaker refuses calls, so the probe never sends a rejected password
-	// the breaker would not send. Never use it as the CF health check: see
-	// registerReadyz.
-	ready := btpingo.NewReadiness(sap.Probe, btpingo.WithReadinessGate(sap.Breaker.Gate))
+	// /readyz checks the on-prem chain (Destination, Connectivity proxy,
+	// Cloud Connector, ADT node, technical user) with one cached ADT query
+	// through the adtler client, gated by the logon breaker. Never use it as
+	// the CF health check: see registerReadyz.
+	ready := sap.Readiness()
 
 	// Use SQL-based TR lister — the ADT transport organizer tree endpoint only returns
 	// standard K-type requests and misses SYST/CUST types used in S/4HANA.
